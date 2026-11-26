@@ -8,7 +8,7 @@ import ChatWindow from "../components/chat/ChatWindow";
 import MessageInput from "../components/chat/MessageInput";
 import { toast } from "react-toastify";
 
-const socket = io("http://localhost:5000", {
+const socket = io("http://(import.meta.env.VITE_API_URL || "http://localhost:5000")", {
   withCredentials: true,
   autoConnect: false,
 });
