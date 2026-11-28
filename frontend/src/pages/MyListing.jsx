@@ -28,6 +28,20 @@ const MyListing = () => {
     inStock: true,
   });
 
+  const resetForm = () => {
+    setFormData({
+      title: "",
+      description: "",
+      price: "",
+      quantity: "",
+      category: "Other",
+      inStock: true,
+    });
+    setImages([]);
+    setPreviews([]);
+    setEditingId(null);
+  };
+
   const fetchMyListings = async () => {
     setLoading(true);
     try {
@@ -58,16 +72,17 @@ const MyListing = () => {
 
   const handleEdit = (product) => {
     setEditingId(product._id);
+    setImages([]);
     setFormData({
-      title: product.title,
-      description: product.description,
-      price: product.price,
-      quantity: product.quantity,
-      category: product.category,
-      inStock: product.inStock,
+      title: product.title || "",
+      description: product.description || "",
+      price: product.price ?? "",
+      quantity: product.quantity ?? "",
+      category: product.category || "Other",
+      inStock: Boolean(product.inStock),
     });
     // Set existing images as previews (optional, but good for UX)
-    setPreviews(product.images.map(img => img.url));
+    setPreviews((product.images || []).map((img) => ({ url: img.url, isExisting: true })));
     setActiveTab("addListing");
   };
 
@@ -90,34 +105,50 @@ const MyListing = () => {
       return;
     }
 
-    const newPreviews = files.map((file) => URL.createObjectURL(file));
+    const newPreviews = files.map((file) => ({
+      url: URL.createObjectURL(file),
+      isExisting: false,
+    }));
     setImages((prev) => [...prev, ...files]);
-    setPreviews((prev) => [...prev, ...newPreviews]);
+    setPreviews((prev) => [
+      ...prev.filter((p) => !p.isExisting),
+      ...newPreviews,
+    ]);
   };
 
   const removeImage = (index) => {
-    setImages((prev) => prev.filter((_, i) => i !== index));
+    const target = previews[index];
+    if (!target?.isExisting) {
+      const newFileIndex = previews
+        .slice(0, index)
+        .filter((p) => !p.isExisting).length;
+      setImages((prev) => prev.filter((_, i) => i !== newFileIndex));
+    }
     setPreviews((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (
-      !formData.title ||
-      !formData.description ||
-      !formData.price ||
-      !formData.quantity ||
-      !formData.category ||
-      (editingId ? false : images.length === 0) // Images required for new listing only
+      !formData.title.trim() ||
+      !formData.description.trim() ||
+      formData.price === "" ||
+      formData.quantity === "" ||
+      !formData.category
     ) {
       toast.error("Please fill all required fields");
       return;
     }
 
+    if (!editingId && images.length === 0) {
+      toast.error("Please upload at least one product image");
+      return;
+    }
+
     setLoading(true);
     const data = new FormData();
-    data.append("title", formData.title);
-    data.append("description", formData.description);
+    data.append("title", formData.title.trim());
+    data.append("description", formData.description.trim());
     data.append("price", formData.price);
     data.append("quantity", formData.quantity);
     data.append("category", formData.category);
@@ -137,17 +168,7 @@ const MyListing = () => {
 
       if (response.data) {
         toast.success(editingId ? "Product updated successfully!" : "Product listed successfully!");
-        setFormData({
-          title: "",
-          description: "",
-          price: "",
-          quantity: "",
-          category: "Other",
-          inStock: true,
-        });
-        setImages([]);
-        setPreviews([]);
-        setEditingId(null);
+        resetForm();
         setActiveTab("myListing");
       }
     } catch (error) {
@@ -195,7 +216,12 @@ const MyListing = () => {
             ].map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => {
+                  if (tab.id === "addListing" && activeTab !== "addListing") {
+                    resetForm();
+                  }
+                  setActiveTab(tab.id);
+                }}
                 className={`flex items-center gap-3 px-8 py-3.5 rounded-xl font-black text-sm uppercase tracking-wider transition-all duration-500 transform cursor-pointer ${
                   activeTab === tab.id 
                     ? "bg-blue-600 text-white shadow-2xl scale-105" 
@@ -317,12 +343,13 @@ const MyListing = () => {
                           <div className="flex gap-2">
                             <button 
                               onClick={() => handleEdit(product)}
-                              className="p-2.5 rounded-xl bg-blue-500/10 text-blue-500 hover:bg-blue-500 hover:text-white transition-all duration-300 cursor-pointer"
+                              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-500/10 text-blue-500 hover:bg-blue-500 hover:text-white font-bold text-xs uppercase tracking-wider transition-all duration-300 cursor-pointer"
                               title="Edit Listing"
                             >
                               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                               </svg>
+                              Edit
                             </button>
                             <button 
                               onClick={() => handleDelete(product._id)}
@@ -513,18 +540,20 @@ const MyListing = () => {
                       style={{ backgroundColor: "var(--mui-palette-background-default)", borderColor: themedStyle.borderColor }}
                     >
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-center">
-                        {previews.map((src, idx) => (
+                        {previews.map((item, idx) => (
                           <div key={idx} className="relative aspect-square rounded-xl overflow-hidden border group" style={{ borderColor: themedStyle.borderColor }}>
-                            <img src={src} alt="preview" className="w-full h-full object-cover" />
-                            <button
-                              type="button"
-                              onClick={() => removeImage(idx)}
-                              className="absolute top-1 right-1 bg-red-500 text-white p-1 rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
-                            >
-                              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                              </svg>
-                            </button>
+                            <img src={item.url} alt="preview" className="w-full h-full object-cover" />
+                            {!item.isExisting && (
+                              <button
+                                type="button"
+                                onClick={() => removeImage(idx)}
+                                className="absolute top-1 right-1 bg-red-500 text-white p-1 rounded-full opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                              >
+                                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                              </button>
+                            )}
                           </div>
                         ))}
                         {previews.length < 5 && (

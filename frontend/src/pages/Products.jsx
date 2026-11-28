@@ -2,12 +2,16 @@ import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import apiClient from "../api/apiClient";
+import { useAuth } from "../context/AuthContext";
 
 const Products = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [products, setProducts] = useState([]);
   const [wishlistedIds, setWishlistedIds] = useState([]);
+  const [orderedIds, setOrderedIds] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [buyingId, setBuyingId] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("All");
 
@@ -25,12 +29,23 @@ const Products = () => {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [productsRes, wishlistRes] = await Promise.all([
+      const [productsRes, wishlistRes, ordersRes] = await Promise.all([
         apiClient.get("/products/get-all"),
         apiClient.get("/wishlist/ids").catch(() => ({ data: { data: [] } })), // Handle non-logged in state
+        apiClient.get("/orders/my-orders").catch(() => ({ data: { data: [] } })),
       ]);
       setProducts(productsRes.data.data || []);
       setWishlistedIds(wishlistRes.data.data || []);
+
+      const currentUserId = user?._id || user?.id;
+      const myOrderedProductIds = (ordersRes.data.data || [])
+        .filter((order) => {
+          const orderBuyerId = order.buyerId?._id || order.buyerId;
+          return currentUserId && orderBuyerId === currentUserId;
+        })
+        .map((order) => order.productId?._id || order.productId)
+        .filter(Boolean);
+      setOrderedIds(myOrderedProductIds);
     } catch (error) {
       console.error("Error fetching data:", error);
       toast.error("Failed to load products");
@@ -41,7 +56,7 @@ const Products = () => {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [user?._id, user?.id]);
 
   const handleMessageClick = (productId, sellerId) => {
     if (!sellerId) {
@@ -49,6 +64,71 @@ const Products = () => {
       return;
     }
     navigate(`/chats?sellerId=${sellerId}&productId=${productId}`);
+  };
+
+  const handleBuyNow = async (product) => {
+    const buyerId = user?._id || user?.id;
+    if (!buyerId) {
+      toast.warning("Please sign in to buy items");
+      return;
+    }
+
+    const sellerId = product.seller?._id || product.seller;
+    if (!sellerId) {
+      toast.error("Seller information not available");
+      return;
+    }
+
+    if (sellerId.toString() === buyerId.toString()) {
+      toast.error("You cannot buy your own listing");
+      return;
+    }
+
+    if (!product.inStock || product.quantity < 1) {
+      toast.error("This product is out of stock");
+      return;
+    }
+
+    if (orderedIds.includes(product._id)) {
+      toast.info("You have already ordered this item");
+      return;
+    }
+
+    setBuyingId(product._id);
+    try {
+      await apiClient.post("/orders/create", {
+        productId: product._id,
+        buyerId,
+        sellerId,
+        quantity: 1,
+        orderStatus: "Pending — Chat with owner to pay & schedule campus meetup",
+      });
+
+      toast.success("Order placed! Chat with owner to pay & schedule campus meetup.");
+
+      setOrderedIds((prev) =>
+        prev.includes(product._id) ? prev : [...prev, product._id]
+      );
+      setProducts((prev) =>
+        prev.map((p) => {
+          if (p._id !== product._id) return p;
+          const updatedQuantity = Math.max(0, (p.quantity || 1) - 1);
+          return {
+            ...p,
+            quantity: updatedQuantity,
+            inStock: updatedQuantity > 0,
+          };
+        })
+      );
+    } catch (error) {
+      if (error.response?.status === 401) {
+        toast.warning("Please sign in to buy items");
+      } else {
+        toast.error(error.response?.data?.message || "Failed to place order");
+      }
+    } finally {
+      setBuyingId(null);
+    }
   };
 
   const toggleWishlist = async (productId) => {
@@ -176,7 +256,7 @@ const Products = () => {
             {filteredProducts.map((product) => (
               <div
                 key={product._id}
-                className="group flex flex-col sm:flex-row h-auto sm:h-48 rounded-2xl overflow-hidden border transition-all duration-300 hover:border-blue-500/50"
+                className="group flex flex-col sm:flex-row h-auto sm:min-h-48 rounded-2xl overflow-hidden border transition-all duration-300 hover:border-blue-500/50"
                 style={{
                   backgroundColor: "var(--mui-palette-background-paper)",
                   borderColor: "var(--mui-palette-divider)",
@@ -279,7 +359,7 @@ const Products = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                       <button
                         onClick={() => toggleWishlist(product._id)}
                         className={`group/heart p-2.5 rounded-xl transition-all duration-300 cursor-pointer border ${wishlistedIds.includes(product._id)
@@ -344,6 +424,44 @@ const Products = () => {
                           />
                         </svg>
                         Message
+                      </button>
+                      <button
+                        onClick={() => handleBuyNow(product)}
+                        disabled={
+                          !product.inStock ||
+                          product.quantity < 1 ||
+                          orderedIds.includes(product._id) ||
+                          buyingId === product._id
+                        }
+                        className={`flex items-center gap-2 px-6 py-2.5 rounded-xl font-black text-[11px] uppercase tracking-widest transition-all shadow-lg active:scale-[0.98] ${
+                          product.inStock &&
+                          product.quantity > 0 &&
+                          !orderedIds.includes(product._id) &&
+                          buyingId !== product._id
+                            ? "bg-green-600 text-white hover:bg-green-700 shadow-green-500/10 cursor-pointer"
+                            : "bg-gray-400 text-white cursor-not-allowed shadow-none opacity-60"
+                        }`}
+                      >
+                        <svg
+                          className="w-4 h-4"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth="2.5"
+                            d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"
+                          />
+                        </svg>
+                        {buyingId === product._id
+                          ? "Ordering..."
+                          : !product.inStock || product.quantity < 1
+                            ? "Sold Out"
+                            : orderedIds.includes(product._id)
+                              ? "Ordered"
+                              : "Buy Now"}
                       </button>
                     </div>
                   </div>

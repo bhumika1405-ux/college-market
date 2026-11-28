@@ -1,3 +1,4 @@
+import path from "path";
 import express from "express";
 import dotenv from "dotenv";
 import cors from "cors";
@@ -13,15 +14,18 @@ import cookieParser from "cookie-parser";
 dotenv.config(); //it will return process object
 
 const app = express();
+app.set("trust proxy", 1);
 //  middlewares:
 app.use(
   cors({
-    origin: ["http://localhost:5173", "http://127.0.0.1:5173"],
+    origin: true,
     credentials: true,
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 app.use(cookieParser());
+app.use("/uploads", express.static(path.resolve("uploads")));
 
 //  routes:
 app.use("/api/auth", authRouter);
@@ -31,6 +35,12 @@ app.use("/api/wishlist", wishlistRouter);
 app.use("/api/chat", chatRouter);
 app.use("/api/orders", orderRouter);
 
-
+// Error handler so multer/upload/validation errors return clean JSON
+app.use((err, req, res, next) => {
+  const statusCode = err.statusCode || (err.name === "MulterError" ? 400 : 500);
+  res.status(statusCode).json({
+    message: err.message || "Internal server error",
+  });
+});
 
 export default app;

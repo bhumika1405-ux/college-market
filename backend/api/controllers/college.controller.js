@@ -42,15 +42,12 @@ export const createCollge = async (req, res, next) => {
 //  get colleges:
 export const getallColleges = async (req, res, next) => {
   try {
-    const colleges = await College.find({});
+    const colleges = await College.find({
+      collegeName: { $regex: /^amritsar group of colleges$/i },
+    }).sort({ collegeName: 1 });
 
-    if (!colleges || colleges.length === 0) {
-      return res.status(400).json({
-        message: "No college found",
-      });
-    }
     return res.status(200).json({
-      data: colleges,
+      data: colleges || [],
     });
   } catch (err) {
     return res.status(500).json({

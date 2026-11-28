@@ -8,7 +8,14 @@ import ChatWindow from "../components/chat/ChatWindow";
 import MessageInput from "../components/chat/MessageInput";
 import { toast } from "react-toastify";
 
-const socket = io(import.meta.env.VITE_API_URL || "http://localhost:5000", { withCredentials: true });
+const SOCKET_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000")
+  .replace(/\/+$/, "")
+  .replace(/\/api$/, "");
+
+const socket = io(SOCKET_URL, {
+  withCredentials: true,
+  autoConnect: false,
+});
 
 const Chats = () => {
   const { user } = useAuth();

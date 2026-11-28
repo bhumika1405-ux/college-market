@@ -20,7 +20,12 @@ export const AuthProvider = ({ children }) => {
 
   const login = async (credentials) => {
     const response = await apiClient.post("/auth/signin", credentials);
-    setUser(response.data.user);
+    const loggedInUser = response.data.user;
+    setUser(
+      loggedInUser
+        ? { ...loggedInUser, _id: loggedInUser._id || loggedInUser.id }
+        : null
+    );
     return response.data;
   };
 

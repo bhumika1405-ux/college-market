@@ -24,8 +24,12 @@ const orderSchema = new mongoose.Schema(
     },
     orderStatus: {
       type: String,
-      enum: ["done"],
-      default: "done",
+      enum: [
+        "done",
+        "Pending (Cash/UPI on Campus Meetup)",
+        "Pending — Chat with owner to pay & schedule campus meetup",
+      ],
+      default: "Pending — Chat with owner to pay & schedule campus meetup",
     },
   },
   {

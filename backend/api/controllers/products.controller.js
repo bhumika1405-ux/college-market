@@ -1,34 +1,68 @@
 import { Product } from "../model/product.schema.js";
 import jwt from "jsonwebtoken";
+
+const buildUploadedImages = (files, req) =>
+  files?.map((file) => {
+    const isRemoteUrl = /^https?:\/\//i.test(file.path || "");
+    return {
+      url: isRemoteUrl
+        ? file.path
+        : `${req.protocol}://${req.get("host")}/uploads/${file.filename}`,
+      public_id: file.filename,
+    };
+  }) || [];
+
+const parseBoolean = (val, fallback) => {
+  if (typeof val === "boolean") return val;
+  if (typeof val === "string") return val.toLowerCase() === "true";
+  return fallback;
+};
+
 // crud:
 export const createProduct = async (req, res, next) => {
   try {
-    const { title, description, price, quantity, category } = req.body;
-    if (!title || !description || !price || !quantity || !category) {
+    const { title, description, price, quantity, category, inStock } = req.body;
+    const parsedPrice = Number(price);
+    const parsedQuantity = Number(quantity);
+
+    if (
+      !title ||
+      !description ||
+      price === undefined ||
+      price === "" ||
+      quantity === undefined ||
+      quantity === "" ||
+      !category
+    ) {
       return res.status(400).json({
         message: "All fields are required",
       });
     }
+
+    if (Number.isNaN(parsedPrice) || parsedPrice < 0 || Number.isNaN(parsedQuantity) || parsedQuantity < 0) {
+      return res.status(400).json({
+        message: "Price and quantity must be valid non-negative numbers",
+      });
+    }
+
     const user = req.user;
     if (!user) {
       return res.status(401).json({
         message: "Unauthorized",
       });
     }
-    const images =
-      req.files?.map((file) => ({
-        url: file.path,
-        public_id: file.filename,
-      })) || [];
+
+    const images = buildUploadedImages(req.files, req);
     const product = await Product.create({
-      title,
-      description,
-      price,
+      title: title.trim(),
+      description: description.trim(),
+      price: parsedPrice,
       category,
-      quantity,
+      quantity: parsedQuantity,
+      inStock: parseBoolean(inStock, parsedQuantity > 0),
       images,
       seller: user.id,
-      college: user.college,
+      college: user.college || undefined,
     });
 
     return res.status(201).json({
@@ -123,28 +157,36 @@ export const updateProduct = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { title, description, price, quantity, category, inStock } = req.body;
-    
+    const parsedPrice = price !== undefined && price !== "" ? Number(price) : undefined;
+    const parsedQuantity =
+      quantity !== undefined && quantity !== "" ? Number(quantity) : undefined;
+
+    if (
+      (parsedPrice !== undefined && (Number.isNaN(parsedPrice) || parsedPrice < 0)) ||
+      (parsedQuantity !== undefined && (Number.isNaN(parsedQuantity) || parsedQuantity < 0))
+    ) {
+      return res.status(400).json({
+        message: "Price and quantity must be valid non-negative numbers",
+      });
+    }
+
     let updateData = {
-      title,
-      description,
-      price,
-      quantity,
-      category,
-      inStock
+      ...(title !== undefined && { title: title.trim() }),
+      ...(description !== undefined && { description: description.trim() }),
+      ...(parsedPrice !== undefined && { price: parsedPrice }),
+      ...(parsedQuantity !== undefined && { quantity: parsedQuantity }),
+      ...(category !== undefined && { category }),
+      ...(inStock !== undefined && { inStock: parseBoolean(inStock, true) }),
     };
 
     if (req.files && req.files.length > 0) {
-      const images = req.files.map((file) => ({
-        url: file.path,
-        public_id: file.filename,
-      }));
-      updateData.images = images;
+      updateData.images = buildUploadedImages(req.files, req);
     }
 
     const product = await Product.findOneAndUpdate(
       { _id: id, seller: req.user.id },
       updateData,
-      { new: true }
+      { new: true, runValidators: true }
     );
 
     if (!product) {

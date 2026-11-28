@@ -99,11 +99,18 @@ const Signup = () => {
     setFetchingColleges(true);
     try {
       const response = await apiClient.get("/college/get-colleges");
-      if (response.data && response.data.data) {
-        setColleges(response.data.data);
-      }
+      const list = Array.isArray(response.data?.data)
+        ? response.data.data
+        : Array.isArray(response.data)
+          ? response.data
+          : [];
+      const exclusiveColleges = list.filter(
+        (c) => c.collegeName?.trim().toLowerCase() === "amritsar group of colleges"
+      );
+      setColleges(exclusiveColleges);
     } catch (err) {
       console.error("Failed to fetch colleges:", err);
+      toast.error(err.response?.data?.message || "Failed to load colleges");
     } finally {
       setFetchingColleges(false);
     }
@@ -333,6 +340,11 @@ const Signup = () => {
                     value={formData.college}
                     label="College"
                     onChange={handleChange}
+                    onOpen={() => {
+                      if (colleges.length === 0 && !fetchingColleges) {
+                        fetchColleges();
+                      }
+                    }}
                     disabled={loading || fetchingColleges}
                     startAdornment={
                       <InputAdornment position="start">

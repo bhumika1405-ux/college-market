@@ -1,8 +1,21 @@
 import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { toast } from "react-toastify";
 import apiClient from "../api/apiClient";
 import { useAuth } from "../context/AuthContext";
 
-const OrderCard = ({ order, isBuyer, cardStyle, secondaryTextStyle }) => {
+const PENDING_STATUS_TEXT =
+  "Pending — Chat with owner to pay & schedule campus meetup";
+
+const OrderCard = ({
+  order,
+  isBuyer,
+  onChatWithOwner,
+  onCancelOrder,
+  cancellingId,
+  cardStyle,
+  secondaryTextStyle,
+}) => {
   const otherParty = isBuyer ? order.sellerId : order.buyerId;
   const productPrice = order.productId?.price || 0;
   const totalPrice = productPrice * order.quantity;
@@ -72,11 +85,28 @@ const OrderCard = ({ order, isBuyer, cardStyle, secondaryTextStyle }) => {
           </span>
         </div>
 
-        <div className="flex flex-col sm:items-end">
-          <span className="text-[10px] font-black text-green-500 uppercase tracking-widest flex items-center gap-1.5 bg-green-500/5 px-3 py-1 rounded-full border border-green-500/10">
-            <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
-            {order.orderStatus}
+        <div className="flex flex-col sm:items-end gap-2.5">
+          <span className="text-[10px] font-black tracking-wide flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-amber-500 bg-amber-500/10 border-amber-500/20">
+            <div className="w-1.5 h-1.5 rounded-full animate-pulse flex-shrink-0 bg-amber-500" />
+            {PENDING_STATUS_TEXT}
           </span>
+          {isBuyer && (
+            <div className="flex flex-wrap items-center sm:justify-end gap-2">
+              <button
+                onClick={() => onChatWithOwner(order)}
+                className="px-4 py-1.5 rounded-xl bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest hover:bg-blue-700 transition-all cursor-pointer"
+              >
+                Chat with Owner
+              </button>
+              <button
+                onClick={() => onCancelOrder(order._id)}
+                disabled={cancellingId === order._id}
+                className="px-4 py-1.5 rounded-xl bg-red-500/10 text-red-500 border border-red-500/20 text-[10px] font-black uppercase tracking-widest hover:bg-red-600 hover:text-white transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {cancellingId === order._id ? "Cancelling..." : "Cancel Order"}
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -84,9 +114,11 @@ const OrderCard = ({ order, isBuyer, cardStyle, secondaryTextStyle }) => {
 };
 
 const Orders = () => {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [cancellingId, setCancellingId] = useState(null);
   const [activeTab, setActiveTab] = useState("bought"); // 'bought' or 'sold'
 
   useEffect(() => {
@@ -102,6 +134,29 @@ const Orders = () => {
     };
     fetchOrders();
   }, []);
+
+  const handleChatWithOwner = (order) => {
+    const sellerId = order.sellerId?._id || order.sellerId;
+    const productId = order.productId?._id || order.productId;
+    if (sellerId && productId) {
+      navigate(`/chats?sellerId=${sellerId}&productId=${productId}`);
+    } else {
+      navigate("/chats");
+    }
+  };
+
+  const handleCancelOrder = async (orderId) => {
+    setCancellingId(orderId);
+    try {
+      await apiClient.delete(`/orders/cancel/${orderId}`);
+      setOrders((prev) => prev.filter((order) => order._id !== orderId));
+      toast.success("Order cancelled. Item is available again.");
+    } catch (error) {
+      toast.error(error.response?.data?.message || "Failed to cancel order");
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   if (loading) {
     return (
@@ -210,6 +265,9 @@ const Orders = () => {
                   key={order._id} 
                   order={order} 
                   isBuyer={true} 
+                  onChatWithOwner={handleChatWithOwner}
+                  onCancelOrder={handleCancelOrder}
+                  cancellingId={cancellingId}
                   cardStyle={cardStyle} 
                   secondaryTextStyle={secondaryTextStyle} 
                 />

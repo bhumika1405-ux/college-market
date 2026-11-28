@@ -75,12 +75,15 @@ export const signin = async (req, res, next) => {
         message: "Token is not found",
       });
     }
+    const isHttps =
+      req.secure || req.headers["x-forwarded-proto"] === "https";
+
     return res
       .status(200)
       .cookie("token", token, {
         httpOnly: true,
-        secure: false,
-        sameSite: "strict",
+        secure: isHttps,
+        sameSite: isHttps ? "none" : "lax",
         maxAge: 7 * 24 * 60 * 60 * 1000,
       })
       .json({
@@ -159,9 +162,19 @@ export const getUser = async (req, res) => {
 
 export const signout = async (req, res) => {
   try {
-    res.clearCookie("token").status(200).json({
-      message: "Signout successfully",
-    });
+    const isHttps =
+      req.secure || req.headers["x-forwarded-proto"] === "https";
+
+    res
+      .clearCookie("token", {
+        httpOnly: true,
+        secure: isHttps,
+        sameSite: isHttps ? "none" : "lax",
+      })
+      .status(200)
+      .json({
+        message: "Signout successfully",
+      });
   } catch (err) {
     res.status(500).json({
       message: err.message,
